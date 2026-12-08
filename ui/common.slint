@@ -1,0 +1,350 @@
+// Shared types, the Backend global that Rust talks to, and small reusable components.
+
+import { Button, LineEdit } from "std-widgets.slint";
+
+export enum Screen { home, room, bulbs, bulb-form, account }
+
+export struct RoomItem {
+    name: string,
+    bulb-count: int,
+    online-count: int,
+}
+
+// One bulb button inside a room.
+export struct RoomBulb {
+    id: int,
+    label: string,
+    caption: string,
+    x: float,
+    y: float,
+    selected: bool,
+    on: bool,
+    online: bool,
+    tint: color,
+}
+
+// One row of the bulb list.
+export struct ConfigBulb {
+    id: int,
+    name: string,
+    ip: string,
+    room: string,
+    online: bool,
+}
+
+export struct SceneItem {
+    id: int,
+    name: string,
+    tint: color,
+    on: bool,
+}
+
+export global Theme {
+    out property <color> background: #121212;
+    out property <color> surface: #1e1e1e;
+    out property <color> surface-high: #2c2c2c;
+    out property <color> accent: #4fc3f7;
+    out property <color> text-dim: #a0a0a0;
+    out property <color> danger: #ef5350;
+}
+
+// Everything the screens show and every action they can ask for. Rust fills the `in`
+// properties and handles the callbacks; the screens never talk to bulbs directly.
+export global Backend {
+    in-out property <Screen> screen: Screen.home;
+
+    // Data
+    in property <[RoomItem]> rooms;
+    in property <string> current-room;
+    in property <[RoomBulb]> room-bulbs;
+    in property <int> selected-count;
+    in property <[SceneItem]> scenes;
+    in property <[ConfigBulb]> bulbs;
+    in property <[string]> room-names;
+    in property <string> status;
+    in-out property <bool> editing-layout;
+    in-out property <bool> scenes-open;
+
+    // Control panel
+    in-out property <bool> power: true;
+    in-out property <float> brightness: 60;
+    in-out property <bool> colour-mode;
+    in-out property <float> kelvin: 2700;
+    in-out property <float> hue: 0;
+    in-out property <float> saturation: 100;
+
+    // Bulb form
+    in-out property <bool> form-is-new: true;
+    in-out property <string> form-ip;
+    in-out property <string> form-name;
+    in-out property <string> form-room;
+    in property <string> form-error;
+
+    // Account form
+    in-out property <string> account-username;
+    in-out property <string> account-password;
+    in property <string> account-note;
+
+    // Dialogs
+    in-out property <bool> prompt-visible;
+    in property <string> prompt-title;
+    in property <string> prompt-ok-label: "OK";
+    in-out property <string> prompt-text;
+    in-out property <bool> confirm-visible;
+    in property <string> confirm-message;
+    in property <string> confirm-ok-label: "Delete";
+
+    // Navigation
+    callback open-room(string);
+    callback open-bulbs();
+    callback add-bulb-requested();
+    callback edit-bulb-requested(int);
+    callback open-account();
+    callback go-back();
+
+    // Room screen
+    callback leave-room();
+    callback bulb-tapped(int);
+    callback bulb-moved(int, float, float);
+    callback layout-committed();
+    callback select-all(bool);
+    callback power-set(bool);
+    callback brightness-committed(int);
+    callback mode-set(bool);
+    callback white-committed(int);
+    callback colour-committed(int, int);
+
+    // Scenes
+    callback scene-apply(int);
+    callback scene-save-requested();
+    callback scene-rename-requested(int);
+    callback scene-delete-requested(int);
+
+    // Bulbs and account
+    callback delete-bulb-requested(int);
+    callback bulb-form-submitted();
+    callback account-submitted();
+
+    // Dialogs
+    callback prompt-accepted(string);
+    callback confirm-accepted();
+}
+
+// A rounded label that can be tapped. Used for room, scene and mode pickers.
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> show-swatch;
+    in property <color> swatch;
+    callback tapped();
+
+    property <length> swatch-space: root.show-swatch ? 22px : 0px;
+
+    height: 38px;
+    preferred-width: label.preferred-width + 28px + root.swatch-space;
+    min-width: self.preferred-width;
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    background: root.active ? Theme.accent : Theme.surface-high;
+
+    if root.show-swatch : Rectangle {
+        x: 12px;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: root.swatch;
+        border-width: 1px;
+        border-color: #ffffff60;
+    }
+
+    label := Text {
+        x: 14px + root.swatch-space;
+        y: 0px;
+        height: parent.height;
+        text: root.text;
+        color: root.active ? #000000 : #ffffff;
+        vertical-alignment: center;
+        font-size: 14px;
+    }
+
+    TouchArea {
+        clicked => { root.tapped(); }
+    }
+}
+
+// Title bar with an optional back arrow and room for action buttons on the right.
+export component TopBar inherits Rectangle {
+    in property <string> title;
+    in property <bool> show-back: true;
+    callback back();
+
+    height: 56px;
+    background: Theme.surface;
+
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 10px;
+        spacing: 8px;
+        if root.show-back : Rectangle {
+            width: 44px;
+            Text {
+                text: "‹";
+                font-size: 34px;
+                color: Theme.accent;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea { clicked => { root.back(); } }
+        }
+        Text {
+            text: root.title;
+            font-size: 20px;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        @children
+    }
+}
+
+// A two dimensional picker: hue runs left to right, saturation runs from full (top) to none (bottom).
+export component HueSatPicker inherits Rectangle {
+    in-out property <float> hue;        // 0..360
+    in-out property <float> saturation; // 0..100
+    in property <bool> enabled: true;
+    callback committed(int, int);
+
+    opacity: root.enabled ? 1.0 : 0.5;
+
+    function update-from(x: length, y: length) {
+        root.hue = max(0, min(360, x / root.width * 360));
+        root.saturation = max(1, min(100, (1 - y / root.height) * 100));
+    }
+
+    Rectangle {
+        border-radius: 10px;
+        clip: true;
+        background: @linear-gradient(90deg,
+            #ff0000 0%, #ffff00 16.67%, #00ff00 33.33%, #00ffff 50%,
+            #0000ff 66.67%, #ff00ff 83.33%, #ff0000 100%);
+        Rectangle {
+            background: @linear-gradient(180deg, #ffffff00 0%, #ffffff 100%);
+        }
+    }
+
+    // Marker showing the current selection.
+    Rectangle {
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        border-width: 3px;
+        border-color: white;
+        background: Colors.hsv(root.hue, root.saturation / 100, 1);
+        drop-shadow-blur: 4px;
+        drop-shadow-color: #000000a0;
+        x: max(0px, min(root.width - self.width, root.hue / 360 * root.width - self.width / 2));
+        y: max(0px, min(root.height - self.height, (1 - root.saturation / 100) * root.height - self.height / 2));
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.update-from(self.mouse-x, self.mouse-y);
+            }
+            if (e.kind == PointerEventKind.up) {
+                root.committed(round(root.hue), round(root.saturation));
+            }
+        }
+        moved => {
+            root.update-from(self.mouse-x, self.mouse-y);
+        }
+    }
+}
+
+// One bulb in the room box: a coloured circle with a number, and its name underneath.
+export component BulbButton inherits Rectangle {
+    in property <string> label;
+    in property <string> caption;
+    in property <color> tint;
+    in property <bool> on;
+    in property <bool> selected;
+    in property <bool> online;
+    in property <bool> editing;
+
+    callback tapped();
+    callback dragged(length, length);
+    callback drag-finished();
+
+    property <length> grab-x;
+    property <length> grab-y;
+
+    width: 76px;
+    height: 80px;
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 0px;
+        width: 54px;
+        height: 54px;
+        border-radius: 27px;
+        background: !root.online ? #3a3a3a : root.on ? root.tint : root.tint.darker(0.7);
+        border-width: root.selected ? 4px : 2px;
+        border-color: root.editing ? #ffb74d : root.selected ? Theme.accent : #00000080;
+        opacity: root.online ? 1.0 : 0.55;
+
+        // The dark badge keeps the number readable on any colour.
+        Rectangle {
+            width: 24px;
+            height: 24px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 12px;
+            background: #000000a0;
+            Text {
+                width: 100%;
+                height: 100%;
+                text: root.label;
+                color: white;
+                font-size: 12px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    Text {
+        y: 58px;
+        width: 100%;
+        text: root.caption;
+        font-size: 11px;
+        color: Theme.text-dim;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+
+    TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.grab-x = self.mouse-x;
+                root.grab-y = self.mouse-y;
+            }
+            if (e.kind == PointerEventKind.up && root.editing) {
+                root.drag-finished();
+            }
+        }
+        clicked => {
+            if (!root.editing) {
+                root.tapped();
+            }
+        }
+        moved => {
+            if (root.editing && self.pressed) {
+                root.dragged(self.mouse-x - root.grab-x, self.mouse-y - root.grab-y);
+            }
+        }
+    }
+}

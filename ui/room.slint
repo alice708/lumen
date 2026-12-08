@@ -1,0 +1,316 @@
+import { Button, Switch, Slider, ScrollView } from "std-widgets.slint";
+import { Backend, Theme, TopBar, Chip, BulbButton, HueSatPicker } from "common.slint";
+
+// One room: its bulbs laid out like the real room, a row of scenes, and the controls.
+export component RoomScreen inherits Rectangle {
+    background: Theme.background;
+
+    VerticalLayout {
+        TopBar {
+            title: Backend.current-room;
+            back => { Backend.go-back(); }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: Backend.editing-layout ? "Done" : "Arrange";
+                    primary: Backend.editing-layout;
+                    clicked => {
+                        Backend.editing-layout = !Backend.editing-layout;
+                        if (!Backend.editing-layout) {
+                            Backend.layout-committed();
+                        }
+                    }
+                }
+            }
+        }
+
+        // The room. It takes whatever height the fixed-size rows below leave over, and those
+        // rows never change size, so the room does not grow or shrink as you use the controls.
+        VerticalLayout {
+            vertical-stretch: 1;
+            padding: 10px;
+
+            room-box := Rectangle {
+                min-height: 140px;
+                border-radius: 14px;
+                border-width: 2px;
+                clip: true;
+                background: Backend.editing-layout ? #26384a : Theme.surface;
+                border-color: Backend.editing-layout ? #ffb74d : #404040;
+
+                for bulb in Backend.room-bulbs : BulbButton {
+                    x: bulb.x * (room-box.width - self.width);
+                    y: bulb.y * (room-box.height - self.height);
+                    label: bulb.label;
+                    caption: bulb.caption;
+                    tint: bulb.tint;
+                    on: bulb.on;
+                    selected: bulb.selected;
+                    online: bulb.online;
+                    editing: Backend.editing-layout;
+
+                    tapped => { Backend.bulb-tapped(bulb.id); }
+                    dragged(dx, dy) => {
+                        Backend.bulb-moved(bulb.id,
+                            max(0, min(1, (self.x + dx) / (room-box.width - self.width))),
+                            max(0, min(1, (self.y + dy) / (room-box.height - self.height))));
+                    }
+                    drag-finished => { Backend.layout-committed(); }
+                }
+
+                // Unreachable bulbs and save errors, drawn inside the box so nothing resizes.
+                Text {
+                    x: 8px;
+                    y: parent.height - self.height - 6px;
+                    width: parent.width - 16px;
+                    text: Backend.status;
+                    color: #ffab91;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+
+        // Scenes: tap one to apply it to every bulb in the room.
+        Rectangle {
+            height: 52px;
+            Flickable {
+                content-width: scene-row.preferred-width;
+                scene-row := HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    padding-top: 7px;
+                    padding-bottom: 7px;
+                    spacing: 8px;
+                    Chip {
+                        text: "+ Save scene";
+                        tapped => { Backend.scene-save-requested(); }
+                    }
+                    for scene in Backend.scenes : Chip {
+                        text: scene.name;
+                        show-swatch: true;
+                        swatch: scene.on ? scene.tint : #555555;
+                        tapped => { Backend.scene-apply(scene.id); }
+                    }
+                    Chip {
+                        text: "Manage";
+                        tapped => { Backend.scenes-open = true; }
+                    }
+                }
+            }
+        }
+
+        // Controls. Fixed height, so switching between white and colour changes nothing around it.
+        Rectangle {
+            height: 364px;
+            background: Theme.surface;
+
+            if Backend.editing-layout : VerticalLayout {
+                alignment: center;
+                padding: 24px;
+                spacing: 10px;
+                Text {
+                    text: "Arranging bulbs";
+                    font-size: 20px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: "Drag the bulbs to match where the lights are in the room, then press Done. Your layout is saved automatically.";
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                    color: Theme.text-dim;
+                }
+            }
+
+            if !Backend.editing-layout : VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    Text {
+                        text: Backend.selected-count == Backend.room-bulbs.length
+                            ? "All \{Backend.selected-count} selected"
+                            : "\{Backend.selected-count} of \{Backend.room-bulbs.length} selected";
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Chip {
+                        text: "Select all";
+                        tapped => { Backend.select-all(true); }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    height: 40px;
+                    Text {
+                        text: Backend.power ? "On" : "Off";
+                        vertical-alignment: center;
+                        font-weight: 700;
+                        horizontal-stretch: 1;
+                    }
+                    Switch {
+                        checked <=> Backend.power;
+                        toggled => { Backend.power-set(self.checked); }
+                    }
+                }
+
+                Text { text: "Brightness \{round(Backend.brightness)}%"; }
+                Slider {
+                    minimum: 1;
+                    maximum: 100;
+                    value <=> Backend.brightness;
+                    released(v) => { Backend.brightness-committed(round(v)); }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Chip {
+                        text: "White";
+                        active: !Backend.colour-mode;
+                        tapped => { Backend.mode-set(false); }
+                    }
+                    Chip {
+                        text: "Colour";
+                        active: Backend.colour-mode;
+                        tapped => { Backend.mode-set(true); }
+                    }
+                }
+
+                Rectangle {
+                    height: 112px;
+                    if !Backend.colour-mode : VerticalLayout {
+                        alignment: center;
+                        spacing: 6px;
+                        Text { text: "Colour temperature \{round(Backend.kelvin)}K"; }
+                        Slider {
+                            minimum: 2500;
+                            maximum: 6500;
+                            value <=> Backend.kelvin;
+                            released(v) => { Backend.white-committed(round(v)); }
+                        }
+                        Text {
+                            text: "warm  ←  →  cool";
+                            color: Theme.text-dim;
+                            font-size: 11px;
+                            horizontal-alignment: center;
+                        }
+                    }
+                    if Backend.colour-mode : HueSatPicker {
+                        width: parent.width;
+                        height: parent.height;
+                        hue <=> Backend.hue;
+                        saturation <=> Backend.saturation;
+                        committed(h, s) => { Backend.colour-committed(h, s); }
+                    }
+                }
+            }
+        }
+    }
+
+    // The scene manager: apply, rename and delete.
+    if Backend.scenes-open : Rectangle {
+        background: #000000b3;
+        TouchArea {
+            clicked => { Backend.scenes-open = false; }
+        }
+
+        Rectangle {
+            width: parent.width - 32px;
+            height: min(parent.height * 0.7, 460px);
+            x: 16px;
+            y: parent.height * 0.12;
+            border-radius: 14px;
+            background: Theme.surface;
+
+            // Swallow taps on the card so they do not close the sheet.
+            TouchArea { }
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+
+                Text {
+                    text: "Scenes in \{Backend.current-room}";
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+
+                if Backend.scenes.length == 0 : Text {
+                    text: "No scenes yet. Set the lights how you like them, then tap + Save scene.";
+                    color: Theme.text-dim;
+                    wrap: word-wrap;
+                    vertical-stretch: 1;
+                }
+
+                if Backend.scenes.length > 0 : ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 6px;
+                        for scene in Backend.scenes : Rectangle {
+                            height: 52px;
+                            border-radius: 10px;
+                            background: Theme.surface-high;
+
+                            // Below the buttons: tapping the name applies the scene.
+                            TouchArea {
+                                clicked => {
+                                    Backend.scenes-open = false;
+                                    Backend.scene-apply(scene.id);
+                                }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 6px;
+                                spacing: 8px;
+                                Rectangle {
+                                    width: 16px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Rectangle {
+                                            height: 16px;
+                                            border-radius: 8px;
+                                            background: scene.on ? scene.tint : #555555;
+                                            border-width: 1px;
+                                            border-color: #ffffff60;
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: scene.name;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Button {
+                                        text: "Rename";
+                                        clicked => { Backend.scene-rename-requested(scene.id); }
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Button {
+                                        text: "Delete";
+                                        clicked => { Backend.scene-delete-requested(scene.id); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Button {
+                    text: "Close";
+                    clicked => { Backend.scenes-open = false; }
+                }
+            }
+        }
+    }
+}

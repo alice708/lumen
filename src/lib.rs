@@ -1,71 +1,72 @@
-use std::env;
-use tokio::sync::mpsc::{self, UnboundedReceiver};
+//! Lumen: control Tapo smart bulbs from Android (and desktop), written in Rust with Slint.
 
-slint::include_modules!();
+use std::sync::Arc;
 
-enum Command {
-    Power(bool),
-    Brightness(u8),
-    ColorTemp(u16),
-}
+use slint::ComponentHandle;
+use std::time::Duration;
 
+pub mod app;
+pub mod colour;
+pub mod controller;
+pub mod device;
+pub mod env;
+pub mod fake_device;
+pub mod model;
+pub mod selection;
+pub mod store;
+pub mod tapo_device;
+
+use crate::device::Connector;
+use crate::fake_device::FakeConnector;
+use crate::store::Store;
+use crate::tapo_device::TapoConnector;
+
+/// Builds the app and runs it until the window is closed.
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let rt = tokio::runtime::Builder::new_multi_thread()
+    let fake = env::use_fake_devices();
+    if fake && std::env::var_os("LUMEN_DATA_DIR").is_none() {
+        // Pretend bulbs get their own folder, so they never mix with real saved data.
+        store::set_data_dir(store::data_dir().join("demo"));
+    }
+    let store = Store::new(store::data_dir());
+
+    let mut env_bulbs = env::bulbs_from_env()?;
+    if fake && env_bulbs.is_empty() && store.load_data().0.bulbs.is_empty() {
+        env_bulbs = env::demo_bulbs();
+    }
+    let env_credentials = Some(env::credentials_from_env()).filter(|c| !c.is_empty());
+
+    let connector: Arc<dyn Connector> = if fake {
+        Arc::new(FakeConnector::new().with_latency(Duration::from_millis(150)))
+    } else {
+        Arc::new(TapoConnector)
+    };
+
+    // The runtime must outlive the window: it runs the per-bulb workers.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-
-    let ui = MainWindow::new()?;
-    let (tx, rx) = mpsc::unbounded_channel::<Command>();
-
-    ui.on_power_toggled({
-        let tx = tx.clone();
-        move |on| { let _ = tx.send(Command::Power(on)); }
-    });
-    ui.on_brightness_committed({
-        let tx = tx.clone();
-        move |v| { let _ = tx.send(Command::Brightness(v as u8)); }
-    });
-    ui.on_temp_committed({
-        let tx = tx.clone();
-        move |v| { let _ = tx.send(Command::ColorTemp(v as u16)); }
-    });
-
-    rt.spawn(worker(rx, ui.as_weak()));
-
+    let ui = app::start(app::Setup {
+        handle: runtime.handle().clone(),
+        connector,
+        store,
+        env_credentials,
+        env_bulbs,
+        needs_account: !fake,
+    })?;
     ui.run()?;
     Ok(())
 }
 
-fn set_status(weak: &slint::Weak<MainWindow>, msg: String) {
-    let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
-}
-
-async fn worker(mut rx: UnboundedReceiver<Command>, weak: slint::Weak<MainWindow>) {
-    let connect = async {
-        let user = env::var("TAPO_USERNAME")?;
-        let pass = env::var("TAPO_PASSWORD")?;
-        let ip = env::var("IP_ADDRESS")?;
-        // Use the same constructor as in hello bulb.
-        let device = tapo::ApiClient::new(user, pass).l630(ip).await?;
-        Ok::<_, Box<dyn std::error::Error>>(device)
-    };
-
-    let device = match connect.await {
-        Ok(d) => { set_status(&weak, "Connected".into()); d }
-        Err(e) => { set_status(&weak, format!("Connect failed: {e}")); return; }
-    };
-
-    // One task owns the bulb, so commands are applied one at a time, in order.
-    while let Some(cmd) = rx.recv().await {
-        let result = match cmd {
-            Command::Power(true) => device.on().await,
-            Command::Power(false) => device.off().await,
-            Command::Brightness(b) => device.set_brightness(b).await,
-            Command::ColorTemp(t) => device.set_color_temperature(t).await,
-        };
-        match result {
-            Ok(()) => set_status(&weak, "OK".into()),
-            Err(e) => set_status(&weak, format!("Error: {e}")),
-        }
+/// Entry point used by Android: the system loads this library and calls `android_main`.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+fn android_main(android_app: slint::android::AndroidApp) {
+    if let Some(dir) = android_app.internal_data_path() {
+        store::set_data_dir(dir);
+    }
+    slint::android::init(android_app).expect("could not start the Android backend");
+    if let Err(e) = run() {
+        eprintln!("lumen stopped: {e}");
     }
 }

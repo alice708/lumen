@@ -1,0 +1,94 @@
+import { Button, LineEdit } from "std-widgets.slint";
+import { Backend, Theme } from "common.slint";
+
+// Modal dialogs drawn over everything: a text prompt (name a scene) and a yes/no confirmation.
+export component Dialogs inherits Rectangle {
+    if Backend.prompt-visible : Rectangle {
+        background: #000000b3;
+        TouchArea { }
+
+        Rectangle {
+            width: min(root.width - 40px, 380px);
+            height: 180px;
+            x: (root.width - self.width) / 2;
+            y: root.height * 0.18;
+            border-radius: 14px;
+            background: Theme.surface;
+
+            VerticalLayout {
+                padding: 18px;
+                spacing: 14px;
+                Text {
+                    text: Backend.prompt-title;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+                LineEdit {
+                    text <=> Backend.prompt-text;
+                    init => { self.focus(); }
+                    accepted => {
+                        Backend.prompt-visible = false;
+                        Backend.prompt-accepted(Backend.prompt-text);
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: end;
+                    Button {
+                        text: "Cancel";
+                        clicked => { Backend.prompt-visible = false; }
+                    }
+                    Button {
+                        text: Backend.prompt-ok-label;
+                        primary: true;
+                        clicked => {
+                            Backend.prompt-visible = false;
+                            Backend.prompt-accepted(Backend.prompt-text);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if Backend.confirm-visible : Rectangle {
+        background: #000000b3;
+        TouchArea { }
+
+        Rectangle {
+            width: min(root.width - 40px, 380px);
+            height: 170px;
+            x: (root.width - self.width) / 2;
+            y: root.height * 0.18;
+            border-radius: 14px;
+            background: Theme.surface;
+
+            VerticalLayout {
+                padding: 18px;
+                spacing: 14px;
+                Text {
+                    text: Backend.confirm-message;
+                    font-size: 16px;
+                    wrap: word-wrap;
+                    vertical-stretch: 1;
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: end;
+                    Button {
+                        text: "Cancel";
+                        clicked => { Backend.confirm-visible = false; }
+                    }
+                    Button {
+                        text: Backend.confirm-ok-label;
+                        primary: true;
+                        clicked => {
+                            Backend.confirm-visible = false;
+                            Backend.confirm-accepted();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

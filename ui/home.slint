@@ -1,0 +1,95 @@
+import { Button, ScrollView } from "std-widgets.slint";
+import { Backend, Theme, TopBar } from "common.slint";
+
+export component HomeScreen inherits Rectangle {
+    background: Theme.background;
+
+    VerticalLayout {
+        TopBar {
+            title: "Lumen";
+            show-back: false;
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Bulbs";
+                    clicked => { Backend.open-bulbs(); }
+                }
+            }
+        }
+
+        if Backend.rooms.length == 0 : VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            padding: 30px;
+            spacing: 14px;
+            Text {
+                text: "No bulbs yet";
+                font-size: 22px;
+                font-weight: 700;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: "Add your Tapo bulbs by IP address. They are grouped into rooms, and each room gets its own screen.";
+                color: Theme.text-dim;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+            }
+            Button {
+                text: "Add a bulb";
+                primary: true;
+                clicked => { Backend.add-bulb-requested(); }
+            }
+        }
+
+        if Backend.rooms.length > 0 : ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 10px;
+                for room in Backend.rooms : Rectangle {
+                    height: 84px;
+                    border-radius: 14px;
+                    background: Theme.surface-high;
+
+                    HorizontalLayout {
+                        padding: 16px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 4px;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: room.name;
+                                font-size: 20px;
+                                font-weight: 700;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: (room.bulb-count == 1 ? "1 bulb" : "\{room.bulb-count} bulbs") + " · \{room.online-count} online";
+                                color: Theme.text-dim;
+                            }
+                        }
+                        Text {
+                            text: "›";
+                            font-size: 32px;
+                            color: Theme.accent;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    TouchArea {
+                        clicked => { Backend.open-room(room.name); }
+                    }
+                }
+            }
+        }
+
+        if Backend.status != "" : Text {
+            text: Backend.status;
+            color: Theme.text-dim;
+            wrap: word-wrap;
+            font-size: 12px;
+            horizontal-alignment: center;
+        }
+    }
+}

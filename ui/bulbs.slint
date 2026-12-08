@@ -1,0 +1,244 @@
+import { Button, ScrollView, LineEdit } from "std-widgets.slint";
+import { Backend, Theme, TopBar, Chip } from "common.slint";
+
+// The list of every bulb, with add, edit and delete.
+export component BulbsScreen inherits Rectangle {
+    background: Theme.background;
+
+    VerticalLayout {
+        TopBar {
+            title: "Bulbs";
+            back => { Backend.go-back(); }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Account";
+                    clicked => { Backend.open-account(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "+ Add";
+                    primary: true;
+                    clicked => { Backend.add-bulb-requested(); }
+                }
+            }
+        }
+
+        if Backend.bulbs.length == 0 : VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            padding: 30px;
+            Text {
+                text: "No bulbs yet. Tap + Add to add one.";
+                color: Theme.text-dim;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+            }
+        }
+
+        if Backend.bulbs.length > 0 : ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+                for bulb in Backend.bulbs : Rectangle {
+                    height: 68px;
+                    border-radius: 12px;
+                    background: Theme.surface-high;
+
+                    // Below the row content so the Delete button still gets its taps.
+                    TouchArea {
+                        clicked => { Backend.edit-bulb-requested(bulb.id); }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 8px;
+                        spacing: 12px;
+                        Rectangle {
+                            width: 12px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    height: 12px;
+                                    border-radius: 6px;
+                                    background: bulb.online ? #66bb6a : #757575;
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 3px;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: bulb.name;
+                                font-size: 16px;
+                                font-weight: 700;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: bulb.ip + " · " + bulb.room;
+                                font-size: 12px;
+                                color: Theme.text-dim;
+                                overflow: elide;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Button {
+                                text: "Delete";
+                                clicked => { Backend.delete-bulb-requested(bulb.id); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if Backend.status != "" : Text {
+            text: Backend.status;
+            color: Theme.text-dim;
+            wrap: word-wrap;
+            font-size: 12px;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+// Add a new bulb, or change the name and room of an existing one.
+export component BulbFormScreen inherits Rectangle {
+    background: Theme.background;
+
+    VerticalLayout {
+        TopBar {
+            title: Backend.form-is-new ? "Add bulb" : "Edit bulb";
+            back => { Backend.go-back(); }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                padding: 16px;
+                spacing: 8px;
+
+                Text { text: "IP address"; color: Theme.text-dim; }
+                LineEdit {
+                    text <=> Backend.form-ip;
+                    placeholder-text: "192.168.1.50";
+                    enabled: Backend.form-is-new;
+                }
+
+                Text { text: "Name (optional)"; color: Theme.text-dim; }
+                LineEdit {
+                    text <=> Backend.form-name;
+                    placeholder-text: "e.g. Ceiling 1";
+                }
+
+                Text { text: "Room"; color: Theme.text-dim; }
+                LineEdit {
+                    text <=> Backend.form-room;
+                    placeholder-text: "e.g. Living room";
+                }
+
+                if Backend.room-names.length > 0 : Flickable {
+                    height: 46px;
+                    content-width: room-chips.preferred-width;
+                    room-chips := HorizontalLayout {
+                        spacing: 8px;
+                        padding-top: 4px;
+                        padding-bottom: 4px;
+                        for name in Backend.room-names : Chip {
+                            text: name;
+                            active: Backend.form-room == name;
+                            tapped => { Backend.form-room = name; }
+                        }
+                    }
+                }
+
+                if Backend.form-error != "" : Text {
+                    text: Backend.form-error;
+                    color: Theme.danger;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    padding-top: 8px;
+                    Button {
+                        text: "Cancel";
+                        clicked => { Backend.go-back(); }
+                    }
+                    Button {
+                        text: Backend.form-is-new ? "Add bulb" : "Save";
+                        primary: true;
+                        clicked => { Backend.bulb-form-submitted(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The TP-Link account the bulbs log in with. It is the same email and password as the Tapo app.
+export component AccountScreen inherits Rectangle {
+    background: Theme.background;
+
+    VerticalLayout {
+        TopBar {
+            title: "Tapo account";
+            back => { Backend.go-back(); }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                padding: 16px;
+                spacing: 8px;
+
+                Text {
+                    text: "The bulbs are controlled with your TP-Link account, the same email and password you use in the Tapo app. They are kept in this app's private storage on this device.";
+                    color: Theme.text-dim;
+                    wrap: word-wrap;
+                }
+
+                Text { text: "Email"; color: Theme.text-dim; }
+                LineEdit {
+                    text <=> Backend.account-username;
+                    placeholder-text: "you@example.com";
+                    input-type: InputType.text;
+                }
+
+                Text { text: "Password"; color: Theme.text-dim; }
+                LineEdit {
+                    text <=> Backend.account-password;
+                    placeholder-text: "Password";
+                    input-type: InputType.password;
+                }
+
+                if Backend.account-note != "" : Text {
+                    text: Backend.account-note;
+                    color: Theme.text-dim;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    padding-top: 8px;
+                    Button {
+                        text: "Cancel";
+                        clicked => { Backend.go-back(); }
+                    }
+                    Button {
+                        text: "Save";
+                        primary: true;
+                        clicked => { Backend.account-submitted(); }
+                    }
+                }
+            }
+        }
+    }
+}

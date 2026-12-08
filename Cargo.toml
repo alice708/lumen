@@ -1,19 +1,56 @@
 [package]
 name = "lumen"
 version = "0.1.0"
-edition = "2024"
+edition = "2021"
 build = "build.rs"
-
+description = "Control Tapo smart bulbs from Android (and desktop), written in Rust with Slint"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[[bin]]
+name = "lumen"
+path = "src/main.rs"
+
 [dependencies]
 slint = { version = "1.15", features = ["backend-android-activity-06"] }
-dotenvy = "0.15.7"
-tapo = "0.13.0"
-tokio = { version = "1.54.1", features = ["full"] }
-
+tapo = "0.9"
+# tapo 0.9.0 asks for rsa "0.10.0-rc.17", which now resolves to the final 0.10.0 where
+# PKCS#1 v1.5 is an opt-in feature. Enabling it here fixes tapo's build.
+rsa = { version = "0.10", features = ["pkcs1v15"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dotenvy = "0.15"
+directories = "6"
 
 [build-dependencies]
 slint-build = "1.15"
+
+# Packaging for `cargo apk` (see README). The cleartext setting is essential: the bulbs speak
+# plain http on your local network, which Android blocks by default.
+[package.metadata.android]
+package = "dev.lumen.app"
+apk_name = "Lumen"
+build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.sdk]
+min_sdk_version = 26
+target_sdk_version = 34
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.INTERNET"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.ACCESS_NETWORK_STATE"
+
+[package.metadata.android.application]
+label = "Lumen"
+uses_cleartext_traffic = true
+
+[dev-dependencies]
+# Lets the integration tests build the real windows and press their buttons without a display.
+i-slint-backend-testing = "1.15"
+# Used only by examples/render.rs, which draws the screens to images without a window system.
+slint = { version = "1.15", features = ["renderer-software", "software-renderer-systemfonts", "compat-1-2"] }

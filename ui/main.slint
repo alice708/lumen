@@ -1,46 +1,40 @@
-import { Switch, Slider, VerticalBox, HorizontalBox } from "std-widgets.slint";
+import { Backend, Screen, Theme } from "common.slint";
+import { HomeScreen } from "home.slint";
+import { RoomScreen } from "room.slint";
+import { BulbsScreen, BulbFormScreen, AccountScreen } from "bulbs.slint";
+import { Dialogs } from "dialogs.slint";
+
+// Rust needs these to build the models and to read and write the global.
+export { Backend, Screen, RoomItem, RoomBulb, ConfigBulb, SceneItem } from "common.slint";
 
 export component MainWindow inherits Window {
-    title: "Bulb";
-    preferred-width: 360px;
-    preferred-height: 380px;
+    title: "Lumen";
+    preferred-width: 400px;
+    preferred-height: 800px;
+    background: Theme.background;
 
-    in-out property <bool> power;
-    in-out property <float> brightness: 50;
-    in-out property <float> color-temp: 2700;
-    in property <string> status;
-
-    callback power-toggled(bool);
-    callback brightness-committed(int);
-    callback temp-committed(int);
-
-    VerticalBox {
-        Text { text: "Light"; font-size: 24px; }
-
-        HorizontalBox {
-            Text { text: "Power"; vertical-alignment: center; }
-            Switch {
-                checked <=> root.power;
-                toggled => { root.power-toggled(self.checked); }
+    // Escape (and, on Android, the Back button if the system reports it as Escape) goes back.
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                Backend.go-back();
+                return accept;
             }
+            return reject;
         }
+    }
 
-        Text { text: "Brightness: \{round(root.brightness)}%"; }
-        Slider {
-            minimum: 1;
-            maximum: 100;
-            value <=> root.brightness;
-            released(v) => { root.brightness-committed(round(v)); }
-        }
+    VerticalLayout {
+        if Backend.screen == Screen.home : HomeScreen { }
+        if Backend.screen == Screen.room : RoomScreen { }
+        if Backend.screen == Screen.bulbs : BulbsScreen { }
+        if Backend.screen == Screen.bulb-form : BulbFormScreen { }
+        if Backend.screen == Screen.account : AccountScreen { }
+    }
 
-        Text { text: "Colour temperature: \{round(root.color-temp)}K"; }
-        Slider {
-            minimum: 2500;
-            maximum: 6500;
-            value <=> root.color-temp;
-            released(v) => { root.temp-committed(round(v)); }
-        }
-
-        Text { text: root.status; }
+    Dialogs {
+        width: root.width;
+        height: root.height;
     }
 }

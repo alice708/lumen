@@ -1,34 +1,11 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    dotenvy::dotenv().ok();
+    match dotenvy::dotenv() {
+        Ok(path) => eprintln!("lumen: loaded {}", path.display()),
+        // No .env file is fine (and normal on Android).
+        Err(e) if e.not_found() => {}
+        // A .env that exists but cannot be parsed must not be ignored silently.
+        Err(e) => return Err(format!("could not read .env: {e} (values containing spaces need double quotes)").into()),
+    }
+    eprintln!("user={:?} password_length={}", std::env::var("TAPO_USERNAME"), std::env::var("TAPO_PASSWORD").map(|p| p.len()).unwrap_or(0));
     lumen::run()
 }
-
-// use std::env;
-// use tapo::{ApiClient, requests::Color};
-
-// #[tokio::main]
-// async fn main() -> Result<(), Box<dyn std::error::Error>> {
-
-
-//     dotenvy::dotenv().ok();
-
-//     let tapo_username = env::var("TAPO_USERNAME")?;
-//     let tapo_password = env::var("TAPO_PASSWORD")?;
-//     let ip_address = env::var("IP_ADDRESS")?;
-
-//     println!("{}", ip_address);
-//     let device = ApiClient::new(tapo_username, tapo_password)
-//         .l630(ip_address)
-//         .await?;
-
-//     device.on().await?;
-
-//     device
-//         .set()
-//         .brightness(100)
-//         .color(Color::DarkRed)
-//         .send(&device)
-//         .await?;
-
-//     Ok(())
-// }
