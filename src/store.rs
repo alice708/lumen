@@ -160,7 +160,12 @@ mod tests {
         let store = Store::new(&dir);
         let mut data = Data::default();
         data.add_bulb("192.168.1.10", "Desk", "Office").unwrap();
-        data.add_scene("Office", "Movie", Settings::default());
+        data.add_scene(
+            "Office",
+            "Movie",
+            Settings::default(),
+            std::collections::BTreeMap::from([(1, Settings::default())]),
+        );
         store.save_data(&data).unwrap();
 
         let (loaded, warning) = Store::new(&dir).load_data();

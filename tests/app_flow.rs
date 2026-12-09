@@ -80,6 +80,24 @@ fn wait_for(what: &str, mut cond: impl FnMut() -> bool) {
     panic!("timed out waiting for: {what}");
 }
 
+/// What a bulb ends up with after a scene look is applied over the "scrambled" state used in the
+/// scene test: an "on" look replaces everything, an "off" look only switches it off.
+fn restored(look: Settings) -> Settings {
+    let scrambled = Settings {
+        brightness: 99,
+        kelvin: 6000,
+        ..Settings::default()
+    };
+    if look.on {
+        look
+    } else {
+        Settings {
+            on: false,
+            ..scrambled
+        }
+    }
+}
+
 fn living_room() -> Vec<EnvBulb> {
     vec![
         env_bulb(1, "Left", "Living room"),
@@ -177,12 +195,34 @@ fn scenes_save_apply_rename_delete() {
     let b = h.ui.global::<Backend>();
     b.invoke_open_room("Living room".into());
 
-    // Set up a look in the panel and save it.
-    b.set_power(true);
-    b.set_brightness(25.0);
-    b.set_colour_mode(true);
-    b.set_hue(300.0);
-    b.set_saturation(70.0);
+    // Three bulbs, three different looks. Bulb states reach the app as events; with no event
+    // loop here, deliver them directly, and mirror them on the fake bulbs.
+    let ids: Vec<u32> = b.get_room_bulbs().iter().map(|r| r.id as u32).collect();
+    let red = Settings {
+        mode: Mode::Colour,
+        hue: 0,
+        saturation: 100,
+        brightness: 80,
+        ..Settings::default()
+    };
+    let dim_warm = Settings {
+        brightness: 15,
+        kelvin: 2700,
+        ..Settings::default()
+    };
+    let off = Settings {
+        on: false,
+        ..Settings::default()
+    };
+    let looks = [red, dim_warm, off];
+    for (n, look) in looks.iter().enumerate() {
+        h.fake.set_state(ip(n as u8 + 1), *look);
+        app::deliver(Event::State {
+            id: ids[n],
+            settings: *look,
+        });
+    }
+
     b.invoke_scene_save_requested();
     assert!(b.get_prompt_visible());
     b.set_prompt_visible(false);
@@ -199,17 +239,24 @@ fn scenes_save_apply_rename_delete() {
     b.invoke_go_back();
     b.invoke_open_room("Living room".into());
 
-    // Narrow the selection to one bulb: the scene still goes to the whole room.
+    // Change every bulb to something else.
+    let scrambled = Settings {
+        brightness: 99,
+        kelvin: 6000,
+        ..Settings::default()
+    };
+    for n in 0..3 {
+        h.fake.set_state(ip(n as u8 + 1), scrambled);
+    }
+
+    // Narrow the selection to one bulb: the scene still goes to the whole room, and each bulb
+    // gets its own saved values back, not one shared look.
     let first = b.get_room_bulbs().row_data(0).unwrap();
     b.invoke_bulb_tapped(first.id);
     b.invoke_scene_apply(scenes[0].id);
-    wait_for("the scene to reach all three bulbs", || {
-        (1..=3).all(|i| {
-            h.fake
-                .state(ip(i))
-                .map(|s| (s.brightness, s.mode, s.hue, s.saturation))
-                == Some((25, Mode::Colour, 300, 70))
-        })
+    wait_for("each bulb to get its own saved values back", || {
+        (0..3)
+            .all(|n| h.fake.state(ip(n as u8 + 1)).map(|s| s.clamped()) == Some(restored(looks[n])))
     });
     // The bedroom bulb is in another room, so the scene never reached it.
     assert_eq!(

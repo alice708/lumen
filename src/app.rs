@@ -5,7 +5,7 @@
 //! handed over with `slint::invoke_from_event_loop`.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -51,7 +51,8 @@ impl Live {
 /// What a dialog that is currently open will do when it is accepted.
 enum Pending {
     None,
-    SaveScene(Settings),
+    /// The look to show for the scene, and each bulb's own settings at the time of saving.
+    SaveScene(Settings, BTreeMap<u32, Settings>),
     RenameScene(u32),
     DeleteScene(u32),
     DeleteBulb(u32),
@@ -641,23 +642,48 @@ impl App {
         let Some(scene) = self.data.scene(id).cloned() else {
             return;
         };
-        // A scene belongs to the whole room, whichever bulbs are selected.
-        let ids = self.room_ids();
-        self.controller.send(ids, Command::Apply(scene.settings));
-        self.panel_follow = false;
-        self.push_panel(ui, scene.settings);
+        // A scene belongs to the whole room, whichever bulbs are selected, and each bulb gets
+        // its own saved values.
+        for bulb_id in self.room_ids() {
+            if let Some(settings) = scene.settings_for(bulb_id) {
+                self.controller.send([bulb_id], Command::Apply(settings));
+            }
+        }
+        // Show the first selected bulb's values in the panel now, then keep following the real
+        // state as the bulbs answer.
+        if let Some(settings) = self
+            .selected_ids()
+            .into_iter()
+            .find_map(|bulb_id| scene.settings_for(bulb_id))
+        {
+            self.push_panel(ui, settings);
+        }
+        self.panel_follow = true;
     }
 
     fn scene_save_requested(&mut self, ui: &MainWindow) {
         let Some(room) = self.room.clone() else {
             return;
         };
-        let settings = self.read_panel(ui);
+        // Each bulb's own current settings, as it last reported them. A bulb that is not
+        // reachable has nothing to save, so the scene leaves it alone.
+        let bulbs: BTreeMap<u32, Settings> = self
+            .room_ids()
+            .into_iter()
+            .filter(|id| self.online(*id))
+            .filter_map(|id| Some((id, self.live.get(&id)?.settings?)))
+            .collect();
+        // The scene's colour dot shows the first bulb; with nothing known, the panel will do.
+        let look = self
+            .room_ids()
+            .into_iter()
+            .find_map(|id| bulbs.get(&id).copied())
+            .unwrap_or_else(|| self.read_panel(ui));
         let number = self.data.scenes_in_room(&room).len() + 1;
-        self.pending = Pending::SaveScene(settings);
+        self.pending = Pending::SaveScene(look, bulbs);
         self.show_prompt(
             ui,
-            "Save these settings as a scene",
+            "Save the lights as they are now",
             &format!("Scene {number}"),
             "Save",
         );
@@ -700,9 +726,9 @@ impl App {
 
     fn prompt_accepted(&mut self, ui: &MainWindow, text: &str) {
         match std::mem::replace(&mut self.pending, Pending::None) {
-            Pending::SaveScene(settings) => {
+            Pending::SaveScene(look, bulbs) => {
                 if let Some(room) = self.room.clone() {
-                    self.data.add_scene(&room, text, settings);
+                    self.data.add_scene(&room, text, look, bulbs);
                     self.save();
                 }
             }

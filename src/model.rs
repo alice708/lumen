@@ -1,6 +1,7 @@
 //! Plain data types and the rules for changing them. No UI, no I/O, no networking,
 //! so everything here is unit tested.
 
+use std::collections::BTreeMap;
 use std::net::IpAddr;
 
 use serde::{Deserialize, Serialize};
@@ -97,7 +98,24 @@ pub struct Scene {
     pub id: u32,
     pub room: String,
     pub name: String,
+    /// A representative look (the first bulb's), used for the scene's colour dot. Scenes saved
+    /// before per-bulb values existed have no `bulbs`, and apply this to every bulb in the room.
     pub settings: Settings,
+    /// Each bulb's own settings at the moment the scene was saved, by bulb id.
+    #[serde(default)]
+    pub bulbs: BTreeMap<u32, Settings>,
+}
+
+impl Scene {
+    /// What this scene sets on a bulb. `None` means the scene leaves that bulb alone, which is
+    /// the case for a bulb that was added after the scene was saved.
+    pub fn settings_for(&self, bulb_id: u32) -> Option<Settings> {
+        if self.bulbs.is_empty() {
+            Some(self.settings)
+        } else {
+            self.bulbs.get(&bulb_id).copied()
+        }
+    }
 }
 
 /// A bulb read from the `.env` file.
@@ -265,7 +283,15 @@ impl Data {
         self.scenes.iter().find(|s| s.id == id)
     }
 
-    pub fn add_scene(&mut self, room: &str, name: &str, settings: Settings) -> u32 {
+    /// Saves a scene. `bulbs` holds each bulb's own settings; `settings` is the representative
+    /// look, and is what gets applied to every bulb if `bulbs` is empty.
+    pub fn add_scene(
+        &mut self,
+        room: &str,
+        name: &str,
+        settings: Settings,
+        bulbs: BTreeMap<u32, Settings>,
+    ) -> u32 {
         let name = name.trim();
         let name = if name.is_empty() {
             format!("Scene {}", self.scenes_in_room(room).len() + 1)
@@ -278,6 +304,7 @@ impl Data {
             room: room.to_string(),
             name,
             settings: settings.clamped(),
+            bulbs: bulbs.into_iter().map(|(id, s)| (id, s.clamped())).collect(),
         });
         id
     }
@@ -399,7 +426,7 @@ mod tests {
     #[test]
     fn scenes_add_rename_delete() {
         let mut d = data_with_bulbs();
-        let a = d.add_scene("Office", "  ", Settings::default());
+        let a = d.add_scene("Office", "  ", Settings::default(), BTreeMap::new());
         let b = d.add_scene(
             "Office",
             "Movie",
@@ -407,6 +434,7 @@ mod tests {
                 brightness: 200,
                 ..Settings::default()
             },
+            BTreeMap::new(),
         );
         assert_eq!(d.scene(a).unwrap().name, "Scene 1");
         // Values are clamped to what a bulb accepts.
@@ -422,6 +450,54 @@ mod tests {
         assert!(d.delete_scene(a));
         assert!(!d.delete_scene(a));
         assert_eq!(d.scenes_in_room("Office").len(), 1);
+    }
+
+    #[test]
+    fn scenes_keep_each_bulbs_own_settings() {
+        let mut d = data_with_bulbs();
+        let (a, b) = (d.bulbs[1].id, d.bulbs[2].id);
+        let red = Settings {
+            mode: Mode::Colour,
+            hue: 0,
+            ..Settings::default()
+        };
+        let dim_warm = Settings {
+            brightness: 20,
+            kelvin: 2700,
+            ..Settings::default()
+        };
+        let off = Settings {
+            on: false,
+            ..Settings::default()
+        };
+        let bulbs = BTreeMap::from([(a, red), (b, dim_warm)]);
+        let id = d.add_scene("Living room", "Evening", red, bulbs);
+        let scene = d.scene(id).unwrap();
+        assert_eq!(scene.settings_for(a), Some(red));
+        assert_eq!(scene.settings_for(b), Some(dim_warm));
+        // A bulb added after the scene was saved is left alone.
+        assert_eq!(scene.settings_for(9999), None);
+
+        // Off is remembered per bulb too.
+        let id = d.add_scene(
+            "Living room",
+            "Half",
+            off,
+            BTreeMap::from([(a, off), (b, red)]),
+        );
+        assert_eq!(d.scene(id).unwrap().settings_for(a), Some(off));
+        assert_eq!(d.scene(id).unwrap().settings_for(b), Some(red));
+    }
+
+    #[test]
+    fn scenes_saved_before_per_bulb_values_still_load_and_apply_everywhere() {
+        // The old file format had one `settings` and no `bulbs`.
+        let old = r#"{"id":5,"room":"Office","name":"Old","settings":
+            {"on":true,"brightness":40,"mode":"White","kelvin":3000,"hue":0,"saturation":100}}"#;
+        let scene: Scene = serde_json::from_str(old).unwrap();
+        assert!(scene.bulbs.is_empty());
+        assert_eq!(scene.settings_for(1).map(|s| s.brightness), Some(40));
+        assert_eq!(scene.settings_for(2).map(|s| s.brightness), Some(40));
     }
 
     #[test]
@@ -477,7 +553,7 @@ mod tests {
     #[test]
     fn data_round_trips_through_json() {
         let mut d = data_with_bulbs();
-        d.add_scene("Office", "Movie", Settings::default());
+        d.add_scene("Office", "Movie", Settings::default(), BTreeMap::new());
         let json = serde_json::to_string(&d).unwrap();
         let back: Data = serde_json::from_str(&json).unwrap();
         assert_eq!(d, back);

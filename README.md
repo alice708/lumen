@@ -20,8 +20,10 @@ to develop and test it.
     right, saturation top to bottom).
   - Each button shows the colour its bulb is really showing, dims when the bulb is off, and goes
     grey when the bulb can't be reached.
-- **Scenes** (per room): **+ Save scene** stores on/off, brightness and white temperature or
-  hue/saturation. Tap a scene to apply it to the whole room. **Manage** lists the scenes with
+- **Scenes** (per room): **+ Save scene** stores every bulb's own settings (on/off, brightness and
+  white temperature or hue/saturation) exactly as they are right now. Tap a scene to put each
+  bulb in the room back how it was. A bulb that was unreachable when you saved, or was added
+  later, is left alone by that scene. **Manage** lists the scenes with
   Rename and Delete.
 - **Account**: your TP-Link login (the one you use in the Tapo app). Entered once in the app.
 
@@ -46,7 +48,7 @@ On WSL, if you see an "xdg desktop settings" warning, run `dbus-run-session -- c
 | Variable | Meaning |
 |---|---|
 | `TAPO_USERNAME`, `TAPO_PASSWORD` | Your TP-Link login. Wins over the account saved in the app. |
-| `LUMEN_BULBS` | `ip\|name\|room` entries, comma separated. Name and room are optional. Added once on startup; after that they are ordinary saved bulbs. |
+| `LUMEN_BULBS` | In double quotes, on one line: `ip\|name\|room` entries, comma separated. Name and room are optional. Added once on startup; after that they are ordinary saved bulbs. |
 | `LUMEN_FAKE` | `1` swaps in pretend bulbs (and adds a demo living room and bedroom). Uses its own `demo` data folder. |
 | `LUMEN_DATA_DIR` | Where bulbs, rooms and scenes are saved. |
 
@@ -104,7 +106,7 @@ re-established once automatically.
 ## Tests
 
 ```bash
-cargo test           # 53 tests
+cargo test           # 55 tests
 cargo clippy --all-targets
 ```
 
@@ -127,7 +129,8 @@ cargo run --example render -- ./shots   # writes raw .rgba files (800x1600)
   worth checking first.
 - A bulb's state is read at startup and after each command. Changes made from another app are
   not noticed until you next change something.
-- A scene stores one setting for the whole room. Per-bulb scenes would be the next step.
+- Scenes saved by the first version (one look for the whole room) still load and apply that
+  look to every bulb.
 - Rooms exist because bulbs are in them: there is no separate "create room" step, and a room
   disappears when its last bulb is moved or deleted.
 
